@@ -1,0 +1,366 @@
+import AppKit
+import UniformTypeIdentifiers
+
+final class PaperPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    var escape: () -> Void = {}
+    var pendingOrderOut: Timer?
+
+    override func cancelOperation(_ sender: Any?) { escape() }
+}
+
+final class TabView: NSView {
+    override var isFlipped: Bool { true }
+    let title: String
+    var count = 0 { didSet { if oldValue != count { needsDisplay = true } } }
+    var toggle: () -> Void = {}
+    var moveSide: (Side) -> Void = { _ in }
+    private var origin: NSPoint?
+
+    init(title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { toggle(); return true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawPanelPaper(in: bounds, radius: 5, inset: 4)
+        text("\(count)", at: NSPoint(x: bounds.midX, y: 11), font: serif(21), align: .center)
+        NSGraphicsContext.saveGraphicsState()
+        let center = NSAffineTransform()
+        center.translateX(by: bounds.midX + 5, yBy: bounds.midY + 1)
+        center.rotate(byDegrees: 90)
+        center.concat()
+        text(title.uppercased(), at: .zero, font: .systemFont(ofSize: 9, weight: .semibold), kern: 1.8, align: .center)
+        NSGraphicsContext.restoreGraphicsState()
+        redInk.setFill()
+        NSBezierPath(ovalIn: NSRect(x: bounds.midX - 2, y: bounds.height - 18, width: 4, height: 4)).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        origin = window?.convertPoint(toScreen: event.locationInWindow)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let start = origin
+        origin = nil
+        if let start, let window, let screen = window.screen {
+            let end = window.convertPoint(toScreen: event.locationInWindow)
+            if abs(start.x - end.x) > 20 {
+                moveSide(end.x < screen.visibleFrame.midX ? .left : .right)
+                return
+            }
+        }
+        toggle()
+    }
+}
+
+final class PaperApp: NSObject, NSApplicationDelegate {
+    private let store: TaskStore
+    private let today: PaperPage
+    private let tomorrow: PaperPage
+    private let todayTab = TabView(title: "Today")
+    private let tomorrowTab = TabView(title: "Tomorrow")
+    private let todayPanel = PaperPanel()
+    private let tomorrowPanel = PaperPanel()
+    private let todayTabPanel = PaperPanel()
+    private let tomorrowTabPanel = PaperPanel()
+    private var screen: NSScreen?
+    private var side: Side
+    private var expanded: Bool
+    private var expandedTomorrow: Bool
+    private var outsideMouse: Any?
+    private var localMouse: Any?
+    private var menuItem: NSStatusItem?
+    private var timer: Timer?
+    private var dragging = false
+    private var modal = false
+
+    init(store: TaskStore) {
+        self.store = store
+        side = store.notebook.side
+        expanded = store.notebook.open
+        expandedTomorrow = store.notebook.open && (store.notebook.openT ?? false)
+        today = PaperPage(page: .today, store: store)
+        tomorrow = PaperPage(page: .tomorrow, store: store)
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Only redraw the clocks on time changes and while a page is visible.
+        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(clockTick),
+                                                           name: NSWorkspace.didWakeNotification, object: nil)
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, NSLocale.currentLocaleDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(clockTick), name: name, object: nil)
+        }
+        configure(todayPanel, view: today)
+        configure(tomorrowPanel, view: tomorrow)
+        configure(todayTabPanel, view: todayTab)
+        configure(tomorrowTabPanel, view: tomorrowTab)
+        today.configure { [weak self] in self?.refresh() }
+        tomorrow.configure { [weak self] in self?.refresh() }
+        for page in [today, tomorrow] {
+            page.dismiss = { [weak self] in self?.setDrawer(false) }
+            page.moveSide = { [weak self] in self?.move(to: $0) }
+            page.taskDrag = { [weak self] position, id, finished in self?.dragTask(at: position, id: id, finished: finished) }
+        }
+        todayTab.toggle = { [weak self] in self?.toggleToday() }
+        tomorrowTab.toggle = { [weak self] in self?.toggleTomorrow() }
+        todayTab.moveSide = { [weak self] in self?.move(to: $0) }
+        tomorrowTab.moveSide = { [weak self] in self?.move(to: $0) }
+        createMenu()
+        store.reportError = { [weak self] error in
+            DispatchQueue.main.async { self?.showError("Couldn’t save the notebook", error: error) }
+        }
+        refresh()
+        screenChanged()
+        clockTick()
+        if let error = store.launchError { showError("Couldn’t read the notebook", error: error) }
+    }
+
+    private func configure(_ panel: PaperPanel, view: NSView) {
+        panel.styleMask = [.borderless, .nonactivatingPanel]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.contentView = view
+        panel.escape = { [weak self] in self?.setDrawer(false) }
+        view.autoresizingMask = [.width, .height]
+        panel.title = view.accessibilityLabel() ?? "PaperTab"
+    }
+
+    private func createMenu() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "PaperTab")
+        item.button?.image?.isTemplate = true
+        item.button?.toolTip = "PaperTab"
+        let menu = NSMenu()
+        let entries: [(String, Selector, String)] = [
+            ("Show / Hide Today", #selector(toggleToday), ""),
+            ("Show / Hide Tomorrow", #selector(toggleTomorrow), ""),
+            ("New Task", #selector(newTask), "n"),
+            ("Move to Other Side", #selector(switchSide), ""),
+            ("Import Notebook…", #selector(importNotebook), ""),
+            ("Quit PaperTab", #selector(quit), "q"),
+        ]
+        for (index, entry) in entries.enumerated() {
+            if index == 3 || index == 5 { menu.addItem(.separator()) }
+            let option = NSMenuItem(title: entry.0, action: entry.1, keyEquivalent: entry.2)
+            option.target = self
+            menu.addItem(option)
+        }
+        item.menu = menu
+        todayTab.menu = menu.copy() as? NSMenu
+        tomorrowTab.menu = menu.copy() as? NSMenu
+        menuItem = item
+    }
+
+    @objc private func toggleToday() { setDrawer(!expanded) }
+    @objc private func toggleTomorrow() { setDrawer(true, tomorrow: !expandedTomorrow) }
+    @objc private func switchSide() { move(to: side == .left ? .right : .left) }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func newTask() {
+        setDrawer(true, tomorrow: expandedTomorrow)
+        todayPanel.makeKey()
+        _ = today.focusInput()
+    }
+
+    private func move(to newSide: Side) {
+        side = newSide
+        if let current = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) { screen = current }
+        setDrawer(true, tomorrow: expandedTomorrow)
+    }
+
+    private func setDrawer(_ open: Bool, tomorrow: Bool = false) {
+        guard !modal else { return }
+        if !open { todayPanel.makeFirstResponder(nil) }
+        if !open || !tomorrow { tomorrowPanel.makeFirstResponder(nil) }
+        expanded = open
+        expandedTomorrow = open && tomorrow
+        store.setDrawer(side: side, open: expanded, tomorrow: expandedTomorrow)
+        if open { clockTick() }
+        layoutWindows(animated: true)
+        updateOutsideMonitor()
+    }
+
+    @objc private func screenChanged() {
+        let screenNumber = NSDeviceDescriptionKey("NSScreenNumber")
+        if let identifier = screen?.deviceDescription[screenNumber] as? NSNumber,
+           let refreshed = NSScreen.screens.first(where: { ($0.deviceDescription[screenNumber] as? NSNumber) == identifier }) {
+            self.screen = refreshed
+        } else {
+            screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        }
+        layoutWindows(animated: false)
+        updateOutsideMonitor()
+    }
+
+    private func updateOutsideMonitor() {
+        if expanded {
+            guard outsideMouse == nil else { return }
+            let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            outsideMouse = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+                self?.dismissOutsideClick(at: NSEvent.mouseLocation)
+            }
+            localMouse = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+                if let self, event.window?.contentView !== self.today, event.window?.contentView !== self.tomorrow,
+                   event.window?.contentView !== self.todayTab, event.window?.contentView !== self.tomorrowTab,
+                   let window = event.window, window.level < .statusBar, window !== self.menuItem?.button?.window {
+                    self.dismissOutsideClick(at: window.convertPoint(toScreen: event.locationInWindow))
+                }
+                return event
+            }
+        } else {
+            if let outsideMouse { NSEvent.removeMonitor(outsideMouse) }
+            if let localMouse { NSEvent.removeMonitor(localMouse) }
+            outsideMouse = nil
+            localMouse = nil
+        }
+    }
+
+    private func dismissOutsideClick(at point: NSPoint) {
+        guard expanded, !dragging, !modal else { return }
+        guard ![todayPanel, tomorrowPanel, todayTabPanel, tomorrowTabPanel].contains(where: {
+            $0.isVisible && $0.frame.contains(point)
+        }) else { return }
+        // The originating app still receives the click through the normal window system.
+        setDrawer(false)
+    }
+
+    private func layoutWindows(animated: Bool) {
+        guard let frame = screen?.visibleFrame else { return }
+        let width = min(322, (frame.width - 104) / 2)
+        let height = min(716, frame.height - 28)
+        let margin: CGFloat = 13
+        let tabWidth: CGFloat = 36
+        let y = (frame.midY - height / 2).rounded()
+        let x = side == .left ? frame.minX + margin : frame.maxX - width - margin
+        let next = side == .left ? x + width + 8 : x - width - 8
+        let closed = side == .left ? frame.minX - width - 10 : frame.maxX + 10
+        let tabX = expanded
+            ? (expandedTomorrow ? next : x) + (side == .left ? width - 2 : -tabWidth + 2)
+            : (side == .left ? frame.minX : frame.maxX - tabWidth)
+        let tabHeight = min(137, height * 0.28)
+        let top = y + height - min(100, height * 0.15)
+        setFrame(todayTabPanel, to: NSRect(x: tabX, y: top - tabHeight, width: tabWidth, height: tabHeight), visible: true, animated: animated)
+        setFrame(tomorrowTabPanel, to: NSRect(x: tabX, y: top - 2 * tabHeight - 9, width: tabWidth, height: tabHeight), visible: true, animated: animated)
+        setFrame(todayPanel, to: NSRect(x: expanded ? x : closed, y: y, width: width, height: height), visible: expanded, animated: animated)
+        let closedTomorrow = expanded ? x : closed
+        setFrame(tomorrowPanel, to: NSRect(x: expandedTomorrow ? next : closedTomorrow, y: y, width: width, height: height), visible: expandedTomorrow, animated: animated)
+    }
+
+    private func setFrame(_ panel: PaperPanel, to frame: NSRect, visible: Bool, animated: Bool) {
+        panel.pendingOrderOut?.invalidate()
+        panel.pendingOrderOut = nil
+        let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let wasVisible = panel.isVisible
+        if !wasVisible && !visible { panel.setFrame(frame, display: false); return }
+        if !wasVisible && visible {
+            if !animate || !panel.frame.size.equalTo(frame.size) { panel.setFrame(frame, display: true) }
+            panel.orderFrontRegardless()
+        }
+        if animate {
+            let duration = 0.24
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(frame, display: true)
+            }
+            if !visible {
+                let orderOut = Timer(timeInterval: duration, repeats: false) { [weak panel] _ in
+                    panel?.orderOut(nil)
+                    panel?.pendingOrderOut = nil
+                }
+                panel.pendingOrderOut = orderOut
+                RunLoop.main.add(orderOut, forMode: .common)
+            }
+        } else {
+            panel.setFrame(frame, display: visible)
+            if !visible { panel.orderOut(nil) }
+        }
+    }
+
+    private func refresh() {
+        today.rebuild()
+        tomorrow.rebuild()
+        todayTab.count = store.rows(on: .today).count
+        tomorrowTab.count = store.rows(on: .tomorrow).count
+    }
+
+    @objc private func clockTick() {
+        if store.synchronizeDay() { refresh() }
+        if expanded { today.refreshClock() }
+        if expandedTomorrow { tomorrow.refreshClock() }
+        timer?.invalidate()
+        let seconds = Date().timeIntervalSinceReferenceDate
+        let interval = 60 - seconds.truncatingRemainder(dividingBy: 60) + 0.03
+        let tick = Timer(timeInterval: interval, target: self, selector: #selector(clockTick), userInfo: nil, repeats: false)
+        tick.tolerance = 0.4
+        RunLoop.main.add(tick, forMode: .common)
+        timer = tick
+    }
+
+    private func dragTask(at position: NSPoint, id: String, finished: Bool) {
+        dragging = !finished
+        guard finished else { return }
+        if expandedTomorrow {
+            let target = tomorrow.dropTarget(at: position)
+            if target.accepts { store.move(id, to: .tomorrow, before: target.before); refresh(); return }
+        }
+        let target = today.dropTarget(at: position)
+        if target.accepts { store.move(id, to: .today, before: target.before); refresh() }
+    }
+
+    @objc private func importNotebook() {
+        modal = true
+        defer { modal = false }
+        NSApp.activate(ignoringOtherApps: true)
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.json]
+        picker.message = "Importing replaces the current notebook."
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        do {
+            let imported = try TaskStore.read(url)
+            try store.replace(with: imported)
+            side = imported.side
+            expanded = imported.open
+            expandedTomorrow = imported.open && (imported.openT ?? false)
+            refresh()
+            screenChanged()
+        } catch { showError("Couldn’t import the notebook", error: error) }
+    }
+
+    private func showError(_ title: String, error: Error) {
+        let wasModal = modal
+        modal = true
+        defer { modal = wasModal }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
+    }
+}
+
+registerHandwriting()
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let dataURL = ProcessInfo.processInfo.environment["PAPERTAB_NOTEBOOK_PATH"].map { URL(fileURLWithPath: $0) }
+let controller = PaperApp(store: TaskStore(file: dataURL ?? TaskStore.defaultURL))
+app.delegate = controller
+app.run()
