@@ -36,6 +36,7 @@ struct Notebook: Codable {
     var side: Side
     var open: Bool
     var openT: Bool?
+    var tabOffset: Double?
     var items: [PaperTask]
 
     static func seed(now: Date) -> Notebook {
@@ -106,6 +107,12 @@ final class TaskStore {
             throw error
         }
         synchronizeDay()
+    }
+
+    func setTabOffset(_ offset: Double) {
+        guard notebook.tabOffset != offset else { return }
+        notebook.tabOffset = offset
+        persist()
     }
 
     func setDrawer(side: Side, open: Bool, tomorrow: Bool) {

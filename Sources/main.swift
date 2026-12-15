@@ -17,9 +17,13 @@ final class TabView: NSView {
     var count = 0 { didSet { if oldValue != count { needsDisplay = true } } }
     var toggle: () -> Void = {}
     var moveSide: (Side) -> Void = { _ in }
+    var slide: (CGFloat, Bool) -> Void = { _, _ in }
+    var canSlide: () -> Bool = { false }
     var hoverChanged: () -> Void = {}
     private(set) var hovered = false
     private var origin: NSPoint?
+    private var slideStart: CGFloat?
+    private var sliding = false
     private var tracking: NSTrackingArea?
 
     init(title: String, compact: Bool = false) {
@@ -73,11 +77,36 @@ final class TabView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         origin = window?.convertPoint(toScreen: event.locationInWindow)
+        slideStart = nil
+        sliding = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin, let window else { return }
+        let point = window.convertPoint(toScreen: event.locationInWindow)
+        let dx = point.x - origin.x
+        let dy = point.y - origin.y
+        if !sliding, canSlide(), abs(dy) > 4, abs(dy) >= abs(dx) {
+            sliding = true
+            slideStart = origin.y
+        }
+        if sliding, let slideStart {
+            slide(point.y - slideStart, false)
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
         let start = origin
+        let wasSliding = sliding
+        let slideOrigin = slideStart
         origin = nil
+        slideStart = nil
+        sliding = false
+        if wasSliding, let slideOrigin, let window {
+            let end = window.convertPoint(toScreen: event.locationInWindow)
+            slide(end.y - slideOrigin, true)
+            return
+        }
         if let start, let window, let screen = window.screen {
             let end = window.convertPoint(toScreen: event.locationInWindow)
             if abs(start.x - end.x) > 20 {
@@ -108,6 +137,8 @@ final class PaperApp: NSObject, NSApplicationDelegate {
     private var menuItem: NSStatusItem?
     private var timer: Timer?
     private var dragging = false
+    private var tabOffset: CGFloat
+    private var tabDragBase: CGFloat?
     private var pageDrag: [(panel: PaperPanel, origin: NSPoint)] = []
     private var modal = false
 
@@ -116,6 +147,7 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         side = store.notebook.side
         expanded = store.notebook.open
         expandedTomorrow = store.notebook.open && (store.notebook.openT ?? false)
+        tabOffset = CGFloat(store.notebook.tabOffset ?? 0)
         today = PaperPage(page: .today, store: store)
         tomorrow = PaperPage(page: .tomorrow, store: store)
         super.init()
@@ -149,6 +181,10 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         tomorrowTab.toggle = { [weak self] in self?.toggleTomorrow() }
         todayTab.moveSide = { [weak self] in self?.move(to: $0) }
         tomorrowTab.moveSide = { [weak self] in self?.move(to: $0) }
+        for tab in [todayTab, tomorrowTab] {
+            tab.slide = { [weak self] delta, finished in self?.slideTabs(by: delta, finished: finished) }
+            tab.canSlide = { [weak self] in self?.expanded == false }
+        }
         todayTab.hoverChanged = { [weak self] in self?.layoutTabs(animated: true) }
         tomorrowTab.hoverChanged = { [weak self] in self?.layoutTabs(animated: true) }
         createMenu()
@@ -294,8 +330,40 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         frame.offsetBy(dx: (side == .left ? 1 : -1) * (frame.width + 8), dy: 0)
     }
 
+    private let tabSpacing: CGFloat = 22
+
+    private func tabMetrics() -> (top: CGFloat, todayHeight: CGFloat, tomorrowHeight: CGFloat)? {
+        guard let dock = dockFrame else { return nil }
+        return (dock.maxY - min(100, dock.height * 0.15),
+                min(137, dock.height * 0.28),
+                min(119, dock.height * 0.25))
+    }
+
+    private func clampTabOffset(_ offset: CGFloat) -> CGFloat {
+        guard let metrics = tabMetrics(), let screenFrame = screen?.visibleFrame else { return offset }
+        let margin: CGFloat = 8
+        let upper = screenFrame.maxY - margin - metrics.top
+        let lower = screenFrame.minY + margin - metrics.top + metrics.todayHeight + tabSpacing + metrics.tomorrowHeight
+        guard lower <= upper else { return 0 }
+        return min(max(offset, lower), upper)
+    }
+
+    private func slideTabs(by delta: CGFloat, finished: Bool) {
+        if tabDragBase == nil { tabDragBase = tabOffset }
+        if finished {
+            let end = clampTabOffset((tabDragBase ?? tabOffset) + delta)
+            tabDragBase = nil
+            tabOffset = end
+            layoutTabs(animated: false)
+            store.setTabOffset(Double(end))
+        } else {
+            tabOffset = clampTabOffset((tabDragBase ?? tabOffset) + delta)
+            layoutTabs(animated: false)
+        }
+    }
+
     private func layoutTabs(animated: Bool) {
-        guard pageDrag.isEmpty, let dock = dockFrame, let screenFrame = screen?.visibleFrame else { return }
+        guard pageDrag.isEmpty, let dock = dockFrame, let screenFrame = screen?.visibleFrame, let metrics = tabMetrics() else { return }
         let outerPage = expandedTomorrow ? tomorrowFrame(beside: dock) : dock
         let edge: CGFloat
         if expanded {
@@ -303,17 +371,17 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         } else {
             edge = side == .left ? screenFrame.minX : screenFrame.maxX
         }
-        let top = dock.maxY - min(100, dock.height * 0.15)
-        let todayHeight = min(137, dock.height * 0.28)
-        let tomorrowHeight = min(119, dock.height * 0.25)
-        let tomorrowTop = top - todayHeight - 22
-        for (tab, panel, top, height) in [(todayTab, todayTabPanel, top, todayHeight),
-                                         (tomorrowTab, tomorrowTabPanel, tomorrowTop, tomorrowHeight)] {
+        tabOffset = clampTabOffset(tabOffset)
+        let top = metrics.top + tabOffset
+        let tomorrowTop = top - metrics.todayHeight - tabSpacing
+        let animate = animated && tabDragBase == nil
+        for (tab, panel, top, height) in [(todayTab, todayTabPanel, top, metrics.todayHeight),
+                                         (tomorrowTab, tomorrowTabPanel, tomorrowTop, metrics.tomorrowHeight)] {
             let width: CGFloat = (tab.compact ? 31 : 36) + (tab.hovered ? 5 : 0)
             let x = side == .left ? edge : edge - width
             let frame = NSRect(x: x, y: top - height, width: width, height: height)
             if panel.frame != frame || !panel.isVisible {
-                setFrame(panel, to: frame, visible: true, animated: animated)
+                setFrame(panel, to: frame, visible: true, animated: animate)
             }
         }
     }
@@ -420,6 +488,7 @@ final class PaperApp: NSObject, NSApplicationDelegate {
             side = imported.side
             expanded = imported.open
             expandedTomorrow = imported.open && (imported.openT ?? false)
+            tabOffset = CGFloat(imported.tabOffset ?? 0)
             refresh()
             screenChanged()
         } catch { showError("Couldn’t import the notebook", error: error) }
