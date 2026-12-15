@@ -27,7 +27,7 @@ PaperTab 是一款贴在屏幕边缘的 macOS 桌面待办。米色纸面、手�
 
 从写下待办、加星高亮到勾选完成，再看看 Tomorrow 的计划如何进入 Today。
 
-[▶ 在线播放宣传片](https://papertab-8h5.pages.dev/#film-title) · [打开 MP4 原片](https://papertab-8h5.pages.dev/assets/papertab-film.mp4)
+[▶ 在线播放宣传片](https://papertab-8h5.pages.dev/#film-title) · [打开 MP4 原片](https://papertab-8h5.pages.dev/assets/papertab-film.mp4?v=2)
 
 ## 功能
 
@@ -140,7 +140,7 @@ wrangler login --device --scopes account:read user:read pages:write
 
 ## 设计与字体
 
-头像来自项目内的 `img/头像.JPG`。应用图标是一张微斜的米色纸页，侧边伸出一枚标签，由 `scripts/make-icon.swift` 用代码绘制。修改后运行以下命令可重新生成 `Resources/AppIcon.icns`，然后重新构建应用。
+头像来自项目内的 `img/头像.JPG`。应用图标上，米色纸页印着 **PaperTab**，第一条待办写着「出去旅游吧」。图标由 `scripts/make-icon.swift` 绘制。修改后运行以下命令可重新生成 `Resources/AppIcon.icns`，然后重新构建应用。
 
 ```sh
 swift scripts/make-icon.swift
