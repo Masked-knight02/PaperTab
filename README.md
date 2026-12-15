@@ -22,7 +22,7 @@ PaperTab 是一款贴在屏幕边缘的 macOS 桌面待办。点击 **Today** �
 
 ## 26 秒，认识 PaperTab
 
-<video controls muted playsinline poster="site/assets/papertab-film-poster.jpg" width="960" src="https://github.com/Masked-knight02/PaperTab/raw/refs/heads/main/site/assets/papertab-film.mp4"></video>
+<p align="center"><img src="site/assets/papertab-film-preview.gif" width="720" alt="PaperTab 宣传片动态预览"></p>
 
 从写下待办、加星高亮到勾选完成，再看看 Tomorrow 的计划如何进入 Today。
 
