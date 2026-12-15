@@ -31,6 +31,6 @@ open build/PaperTab.app
 
 ## 设计与字体
 
-头像来自项目内的 `img/头像.JPG`。界面参考 1102house 的 [Today](https://1102houseclub.com/a/downloads/-/96c9d84297fea25a/ffad8b92e0e8a077)。
+头像来自项目内的 `img/头像.JPG`。应用图标是一张微斜的米色纸页，侧边伸出一枚标签，由 `scripts/make-icon.swift` 用代码绘制。修改后运行 `swift scripts/make-icon.swift` 可重新生成 `Resources/AppIcon.icns`。界面参考 1102house 的 [Today](https://1102houseclub.com/a/downloads/-/96c9d84297fea25a/ffad8b92e0e8a077)。
 
 待办里的中文使用喜脉喜欢体，英文使用 Reenie Beanie。两个字体均随应用分发，授权采用 SIL Open Font License。 [喜脉喜欢体授权](Resources/FontQu-Smile-OFL.txt) · [Reenie Beanie 授权](Resources/ReenieBeanie-OFL.txt)

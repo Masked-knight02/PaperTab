@@ -10,6 +10,7 @@ app="$staging/PaperTab.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp Resources/ReenieBeanie.ttf Resources/ReenieBeanie-OFL.txt "$app/Contents/Resources/"
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp Resources/FontQu-Smile.ttf Resources/FontQu-Smile-OFL.txt "$app/Contents/Resources/"
 
 sips -Z 192 'img/头像.JPG' --out "$app/Contents/Resources/avatar.jpg" >/dev/null
