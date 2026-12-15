@@ -15,19 +15,16 @@
 
 <p align="center">
   <a href="https://papertab-8h5.pages.dev/">下载页面</a> ·
-  <a href="https://github.com/Masked-knight02/PaperTab/releases/latest">获取 macOS 版</a> ·
   <a href="#使用">使用说明</a>
 </p>
 
-PaperTab 是一款贴在屏幕边缘的 macOS 桌面待办。米色纸面、手写任务、猫咪头像和斜体 **Masterpiece** 落款，让每天的清单像一张随手可取的便笺。点击 **Today** 处理今天的事，在 **Tomorrow** 写下明天的计划，完成后收回侧边。
+PaperTab 是一款贴在屏幕边缘的 macOS 桌面待办。点击 **Today** 处理今天的事，在 **Tomorrow** 写下明天的计划，完成后收回侧边。
 
 ## 26 秒，认识 PaperTab
 
-[![点击观看 PaperTab 宣传片](site/assets/papertab-film-poster.jpg)](https://papertab-8h5.pages.dev/#film-title)
+<video controls muted playsinline poster="site/assets/papertab-film-poster.jpg" width="960" src="https://github.com/Masked-knight02/PaperTab/raw/refs/heads/main/site/assets/papertab-film.mp4"></video>
 
 从写下待办、加星高亮到勾选完成，再看看 Tomorrow 的计划如何进入 Today。
-
-[▶ 在线播放宣传片](https://papertab-8h5.pages.dev/#film-title) · [打开 MP4 原片](https://papertab-8h5.pages.dev/assets/papertab-film.mp4?v=2)
 
 ## 功能
 
@@ -61,7 +58,7 @@ PaperTab 是一款贴在屏幕边缘的 macOS 桌面待办。米色纸面、手�
 
 当前发布版使用本地临时签名。首次启动如果被 macOS 阻止，请在确认下载来源可信后，前往「系统设置」→「隐私与安全性」，点击「仍要打开」。
 
-[下载页面](https://papertab-8h5.pages.dev/) · [GitHub Releases](https://github.com/Masked-knight02/PaperTab/releases/latest)
+[下载页面](https://papertab-8h5.pages.dev/)
 
 ## 使用
 
