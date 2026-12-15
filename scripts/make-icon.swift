@@ -123,10 +123,20 @@ func renderIcon(size: Int) -> NSBitmapImageRep {
     }
     paperSheet(sheet, radius: 22, inset: 20)
 
-    // Title: "Today." in Baskerville with the red full stop.
-    let titleWidth = draw("Today", at: NSPoint(x: 46, y: H - 210), font: font("Baskerville", 150), color: ink, kern: -6)
+    // Title: "PaperTab." in Baskerville with the red full stop, sized to fit the page.
+    let title = "PaperTab"
+    var titleSize: CGFloat = 150
+    func titleWidth(_ size: CGFloat) -> CGFloat {
+        NSAttributedString(string: title, attributes: [.font: font("Baskerville", size), .kern: -size * 0.035]).size().width
+    }
+    while titleWidth(titleSize) > 390 { titleSize -= 1 }
+    let titleFont = font("Baskerville", titleSize)
+    let baseline = H - 178
+    let drawnWidth = draw(title, at: NSPoint(x: 44, y: baseline + titleFont.descender), font: titleFont,
+                          color: ink, kern: -titleSize * 0.035)
     redInk.setFill()
-    NSBezierPath(ovalIn: NSRect(x: 46 + titleWidth + 2, y: H - 175, width: 28, height: 28)).fill()
+    let dot = titleSize * 0.17
+    NSBezierPath(ovalIn: NSRect(x: 44 + drawnWidth + 3, y: baseline, width: dot, height: dot)).fill()
 
     // Progress dots.
     for i in 0..<9 {
@@ -136,22 +146,33 @@ func renderIcon(size: Int) -> NSBitmapImageRep {
 
     // Handwritten task rows.
     let hand = font("ReenieBeanie", 80)
-    let rows: [(String, Bool)] = [("buy pears", false), ("water plants", false), ("reply emails", true)]
+    let chinese = font("xihuanti", 66)
+    let rows: [(String, Bool)] = [("出去旅游吧", false), ("water plants", false), ("reply emails", true)]
     for (index, row) in rows.enumerated() {
         let mid = H - 352 - CGFloat(index) * 100
         let circle = NSBezierPath(ovalIn: NSRect(x: 52, y: mid - 23, width: 46, height: 46))
         circle.lineWidth = 5.5
         ink.setStroke()
         circle.stroke()
+        let isChinese = row.0.unicodeScalars.contains { $0.value > 0x2E80 }
+        let rowFont = isChinese ? chinese : hand
         if index == 0 {
-            let textWidth = NSAttributedString(string: row.0, attributes: [.font: hand]).size().width
+            let textWidth = NSAttributedString(string: row.0, attributes: [.font: rowFont, .kern: isChinese ? 2 : 0]).size().width
             highlight.withAlphaComponent(0.8).setFill()
             NSBezierPath(rect: NSRect(x: 118, y: mid - 24, width: textWidth + 14, height: 36)).fill()
             redInk.setFill()
-            star(center: NSPoint(x: W - 72, y: mid + 2), radius: 26).fill()
+            star(center: NSPoint(x: W - 62, y: mid + 2), radius: 26).fill()
         }
         let color = row.1 ? blueInk.withAlphaComponent(0.45) : blueInk
-        let width = draw(row.0, at: NSPoint(x: 124, y: mid - 46), font: hand, color: color)
+        let width: CGFloat
+        if isChinese {
+            let string = NSAttributedString(string: row.0, attributes: [.font: rowFont, .foregroundColor: color,
+                                                                       .strokeColor: color, .strokeWidth: -4, .kern: 2])
+            string.draw(at: NSPoint(x: 126, y: mid - 36))
+            width = string.size().width
+        } else {
+            width = draw(row.0, at: NSPoint(x: 126, y: mid - 46), font: rowFont, color: color)
+        }
         if row.1 {
             let tick = NSBezierPath()
             tick.move(to: NSPoint(x: 58, y: mid + 2))
