@@ -4,6 +4,8 @@ PaperTab 是一款 macOS 桌面待办。纸页默认从屏幕左侧展开，保�
 
 ## 构建与启动
 
+前往 [PaperTab 下载页](https://papertab-8h5.pages.dev/) 获取 macOS 通用版 ZIP 和安装说明，也可以在 [GitHub Releases](https://github.com/Masked-knight02/PaperTab/releases/latest) 查看发布记录。
+
 需要 macOS 13 或更新版本，以及 Xcode Command Line Tools。构建脚本默认生成同时包含 Apple Silicon 和 Intel 的 `PaperTab.app`。
 
 ```sh
@@ -22,6 +24,18 @@ open build/PaperTab.app
 - 按住页眉或纸页空白处左右拖动，纸页会跟随鼠标，松手后吸附到对应的屏幕边缘。也可以拖动标签或从菜单栏切换停靠位置。
 
 待办和侧栏位置保存在 `~/Library/Application Support/PaperTab/Notebook.json`。复制该文件即可备份，可通过菜单栏的 **Import Notebook…** 恢复。导入会替换当前清单。首次启动提供几条示例待办，原版 Today 的任务需要另行导入 JSON。
+
+## 下载页部署
+
+`site/` 是 Cloudflare Pages 的静态下载页，安装包从 GitHub Releases 下载。首次部署时，用 Wrangler 登录并创建 Pages 项目。
+
+```sh
+wrangler login --scopes account:read user:read pages:write
+wrangler pages project create papertab --production-branch main
+wrangler pages deploy site --project-name papertab --branch main
+```
+
+后续部署只需执行最后一行。发布新版本时，更新 `site/index.html` 中的下载链接、版本号和文件大小。
 
 ## 技术选型
 
