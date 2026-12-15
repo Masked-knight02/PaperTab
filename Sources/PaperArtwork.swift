@@ -13,12 +13,17 @@ func serif(_ size: CGFloat, italic: Bool = false) -> NSFont {
 }
 
 func hand(_ size: CGFloat) -> NSFont {
-    NSFont(name: "ReenieBeanie", size: size) ?? NSFont(name: "Noteworthy-Bold", size: size) ?? .systemFont(ofSize: size)
+    let latin = NSFont(name: "ReenieBeanie", size: size) ?? NSFont(name: "Noteworthy-Bold", size: size) ?? .systemFont(ofSize: size)
+    guard let chinese = NSFont(name: "xihuanti", size: size) else { return latin }
+    let descriptor = latin.fontDescriptor.addingAttributes([.cascadeList: [chinese.fontDescriptor]])
+    return NSFont(descriptor: descriptor, size: size) ?? latin
 }
 
 func registerHandwriting() {
-    if let fontURL = Bundle.main.url(forResource: "ReenieBeanie", withExtension: "ttf") {
-        CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+    for name in ["ReenieBeanie", "FontQu-Smile"] {
+        if let fontURL = Bundle.main.url(forResource: name, withExtension: "ttf") {
+            CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+        }
     }
 }
 

@@ -7,15 +7,15 @@ final class PaperPage: NSView, NSTextFieldDelegate {
     private let store: TaskStore
     private var update: () -> Void = {}
     var dismiss: () -> Void = {}
-    var moveSide: (Side) -> Void = { _ in }
+    var pageDrag: (NSPoint, NSPoint, Bool) -> Void = { _, _, _ in }
     var taskDrag: (NSPoint, String, Bool) -> Void = { _, _, _ in }
-    private var draggingHeader = false
+    private var movingPage = false
     private var mouseOrigin: NSPoint?
 
     private let scroll = NSScrollView()
     private let contents = FlippedView()
     private let input = NSTextField()
-    private let avatar = NSImageView()
+    private let avatar = AvatarView()
     private var pendingScroll: NSPoint?
     private var taskRows: [TaskRow] = []
     private let dateFormatter = DateFormatter()
@@ -38,7 +38,9 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         scroll.automaticallyAdjustsContentInsets = false
         scroll.verticalScrollElasticity = .none
         scroll.documentView = contents
-        contents.blank = { [weak self] in self?.dismiss() }
+        contents.pressBlank = { [weak self] in self?.mouseDown(with: $0) }
+        contents.dragBlank = { [weak self] in self?.mouseDragged(with: $0) }
+        contents.releaseBlank = { [weak self] in self?.mouseUp(with: $0) }
         contents.add = { [weak self] in _ = self?.focusInput() }
         addSubview(scroll)
 
@@ -142,7 +144,7 @@ final class PaperPage: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         let width = bounds.width
-        if page == .today { avatar.frame = NSRect(x: width - 82, y: 31, width: 62, height: 62) }
+        if page == .today { avatar.frame = NSRect(x: width - 92, y: 37, width: 62, height: 62) }
         scroll.frame = NSRect(x: 19, y: listTop, width: width - 38, height: max(1, bounds.height - listTop - 66))
         let listWidth = scroll.contentSize.width
         var y: CGFloat = 0
@@ -232,7 +234,27 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
         hop.values = [0, -13, 0, -4, 0]
         hop.duration = 0.43
+        hop.isAdditive = true
         layer.add(hop, forKey: "hop")
+    }
+
+    func setAvatarFloating(_ visible: Bool) {
+        guard let layer = avatar.layer else { return }
+        guard visible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            layer.removeAnimation(forKey: "float")
+            layer.removeAnimation(forKey: "hop")
+            return
+        }
+        guard layer.animation(forKey: "float") == nil else { return }
+        let float = CABasicAnimation(keyPath: "transform.translation.y")
+        float.fromValue = 0
+        float.toValue = -3
+        float.duration = 2.4
+        float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        float.autoreverses = true
+        float.repeatCount = .infinity
+        float.isAdditive = true
+        layer.add(float, forKey: "float")
     }
 
     func dropTarget(at point: NSPoint) -> (accepts: Bool, before: String?) {
@@ -246,34 +268,56 @@ final class PaperPage: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         mouseOrigin = window?.convertPoint(toScreen: event.locationInWindow)
-        let location = convert(event.locationInWindow, from: nil)
-        draggingHeader = (29..<114).contains(location.y)
+        movingPage = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin = mouseOrigin, let window else { return }
+        let position = window.convertPoint(toScreen: event.locationInWindow)
+        guard movingPage || abs(position.x - origin.x) >= 5 else { return }
+        movingPage = true
+        pageDrag(origin, position, false)
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { mouseOrigin = nil; draggingHeader = false }
-        if draggingHeader, let origin = mouseOrigin, let window, let screen = window.screen {
-            let end = window.convertPoint(toScreen: event.locationInWindow)
-            if abs(origin.x - end.x) > 20 {
-                moveSide(end.x < screen.visibleFrame.midX ? .left : .right)
-                return
-            }
+        guard let origin = mouseOrigin else { return }
+        defer { mouseOrigin = nil; movingPage = false }
+        if movingPage, let window {
+            pageDrag(origin, window.convertPoint(toScreen: event.locationInWindow), true)
+        } else {
+            dismiss()
         }
-        dismiss()
     }
+}
+
+private final class AvatarView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    var blank: () -> Void = {}
+    var pressBlank: (NSEvent) -> Void = { _ in }
+    var dragBlank: (NSEvent) -> Void = { _ in }
+    var releaseBlank: (NSEvent) -> Void = { _ in }
     var add: () -> Void = {}
     var addLine: CGFloat = 0 { didSet { needsDisplay = true } }
+    private var pressingBlank = false
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if NSRect(x: 18, y: addLine - 39, width: 36, height: 39).contains(point) { add() }
-        else { blank() }
+        pressingBlank = !NSRect(x: 18, y: addLine - 39, width: 36, height: 39).contains(point)
+        if pressingBlank { pressBlank(event) }
+        else { add() }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if pressingBlank { dragBlank(event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if pressingBlank { releaseBlank(event) }
+        pressingBlank = false
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -287,6 +331,8 @@ final class DoneBar: NSView {
     override var isFlipped: Bool { true }
     var clear: () -> Void = {}
     override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
+    override func mouseDragged(with event: NSEvent) { superview?.mouseDragged(with: event) }
+    override func mouseUp(with event: NSEvent) { superview?.mouseUp(with: event) }
     private let button = NSButton(title: "CLEAR", target: nil, action: nil)
 
     override init(frame: NSRect) {

@@ -16,10 +16,10 @@ open build/PaperTab.app
 
 ## 使用
 
-- 点击屏幕边缘的 **Today** 标签展开或收起。点击纸页空白或纸页外也会收起，纸页外的点击会照常交给原来的窗口。
+- 点击屏幕边缘的 **Today** 标签展开或收起。鼠标悬停时标签会向外伸出一点。点击纸页空白或纸页外也会收起，纸页外的点击会照常交给原来的窗口。
 - 点输入框或 `+` 写任务，按回车添加。点击任务文字编辑，点击圆圈切换完成状态。把鼠标移到任务上，可加星或删除。**Clear** 会清空当前页的已完成任务。
 - 拖动任务前面的编号可以排序。打开 **Tomorrow** 标签可计划明天，也能把未完成任务拖到另一页。到日期后，计划会进入 Today。
-- 拖动页眉或标签到屏幕另一半切换停靠边。也可以在菜单栏的清单图标中切换位置、打开新任务输入框或退出。
+- 按住页眉或纸页空白处左右拖动，纸页会跟随鼠标，松手后吸附到对应的屏幕边缘。也可以拖动标签或从菜单栏切换停靠位置。
 
 待办和侧栏位置保存在 `~/Library/Application Support/PaperTab/Notebook.json`。复制该文件即可备份，可通过菜单栏的 **Import Notebook…** 恢复。导入会替换当前清单。首次启动提供几条示例待办，原版 Today 的任务需要另行导入 JSON。
 
@@ -31,4 +31,6 @@ open build/PaperTab.app
 
 ## 设计与字体
 
-界面参考 1102house 的 [Today](https://1102houseclub.com/a/downloads/-/96c9d84297fea25a/ffad8b92e0e8a077)。头像来自项目内的 `img/头像.JPG`。Reenie Beanie 使用 SIL Open Font License，授权文本见 [ReenieBeanie-OFL.txt](Resources/ReenieBeanie-OFL.txt)。
+头像来自项目内的 `img/头像.JPG`。界面参考 1102house 的 [Today](https://1102houseclub.com/a/downloads/-/96c9d84297fea25a/ffad8b92e0e8a077)。
+
+待办里的中文使用喜脉喜欢体，英文使用 Reenie Beanie。两个字体均随应用分发，授权采用 SIL Open Font License。 [喜脉喜欢体授权](Resources/FontQu-Smile-OFL.txt) · [Reenie Beanie 授权](Resources/ReenieBeanie-OFL.txt)

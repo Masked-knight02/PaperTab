@@ -13,13 +13,18 @@ final class PaperPanel: NSPanel {
 final class TabView: NSView {
     override var isFlipped: Bool { true }
     let title: String
+    let compact: Bool
     var count = 0 { didSet { if oldValue != count { needsDisplay = true } } }
     var toggle: () -> Void = {}
     var moveSide: (Side) -> Void = { _ in }
+    var hoverChanged: () -> Void = {}
+    private(set) var hovered = false
     private var origin: NSPoint?
+    private var tracking: NSTrackingArea?
 
-    init(title: String) {
+    init(title: String, compact: Bool = false) {
         self.title = title
+        self.compact = compact
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -30,15 +35,37 @@ final class TabView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { toggle(); return true }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+    func setHovered(_ value: Bool) {
+        guard hovered != value else { return }
+        hovered = value
+        hoverChanged()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         drawPanelPaper(in: bounds, radius: 5, inset: 4)
-        text("\(count)", at: NSPoint(x: bounds.midX, y: 11), font: serif(21), align: .center)
+        text("\(count)", at: NSPoint(x: bounds.midX, y: 11), font: serif(compact ? 18 : 21), align: .center)
         NSGraphicsContext.saveGraphicsState()
         let center = NSAffineTransform()
         center.translateX(by: bounds.midX + 5, yBy: bounds.midY + 1)
         center.rotate(byDegrees: 90)
         center.concat()
-        text(title.uppercased(), at: .zero, font: .systemFont(ofSize: 9, weight: .semibold), kern: 1.8, align: .center)
+        text(title.uppercased(), at: .zero, font: .systemFont(ofSize: compact ? 8.5 : 9, weight: .semibold), kern: 1.8, align: .center)
         NSGraphicsContext.restoreGraphicsState()
         redInk.setFill()
         NSBezierPath(ovalIn: NSRect(x: bounds.midX - 2, y: bounds.height - 18, width: 4, height: 4)).fill()
@@ -67,7 +94,7 @@ final class PaperApp: NSObject, NSApplicationDelegate {
     private let today: PaperPage
     private let tomorrow: PaperPage
     private let todayTab = TabView(title: "Today")
-    private let tomorrowTab = TabView(title: "Tomorrow")
+    private let tomorrowTab = TabView(title: "Tomorrow", compact: true)
     private let todayPanel = PaperPanel()
     private let tomorrowPanel = PaperPanel()
     private let todayTabPanel = PaperPanel()
@@ -81,6 +108,7 @@ final class PaperApp: NSObject, NSApplicationDelegate {
     private var menuItem: NSStatusItem?
     private var timer: Timer?
     private var dragging = false
+    private var pageDrag: [(panel: PaperPanel, origin: NSPoint)] = []
     private var modal = false
 
     init(store: TaskStore) {
@@ -99,6 +127,8 @@ final class PaperApp: NSObject, NSApplicationDelegate {
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(clockTick),
                                                            name: NSWorkspace.didWakeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateAvatarMotion),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, NSLocale.currentLocaleDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(clockTick), name: name, object: nil)
         }
@@ -110,13 +140,17 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         tomorrow.configure { [weak self] in self?.refresh() }
         for page in [today, tomorrow] {
             page.dismiss = { [weak self] in self?.setDrawer(false) }
-            page.moveSide = { [weak self] in self?.move(to: $0) }
+            page.pageDrag = { [weak self] start, position, finished in
+                self?.dragPages(from: start, to: position, finished: finished)
+            }
             page.taskDrag = { [weak self] position, id, finished in self?.dragTask(at: position, id: id, finished: finished) }
         }
         todayTab.toggle = { [weak self] in self?.toggleToday() }
         tomorrowTab.toggle = { [weak self] in self?.toggleTomorrow() }
         todayTab.moveSide = { [weak self] in self?.move(to: $0) }
         tomorrowTab.moveSide = { [weak self] in self?.move(to: $0) }
+        todayTab.hoverChanged = { [weak self] in self?.layoutTabs(animated: true) }
+        tomorrowTab.hoverChanged = { [weak self] in self?.layoutTabs(animated: true) }
         createMenu()
         store.reportError = { [weak self] error in
             DispatchQueue.main.async { self?.showError("Couldn’t save the notebook", error: error) }
@@ -196,6 +230,7 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         if open { clockTick() }
         layoutWindows(animated: true)
         updateOutsideMonitor()
+        updateAvatarMotion()
     }
 
     @objc private func screenChanged() {
@@ -208,7 +243,10 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         }
         layoutWindows(animated: false)
         updateOutsideMonitor()
+        updateAvatarMotion()
     }
+
+    @objc private func updateAvatarMotion() { today.setAvatarFloating(expanded) }
 
     private func updateOutsideMonitor() {
         if expanded {
@@ -234,7 +272,7 @@ final class PaperApp: NSObject, NSApplicationDelegate {
     }
 
     private func dismissOutsideClick(at point: NSPoint) {
-        guard expanded, !dragging, !modal else { return }
+        guard expanded, !dragging, pageDrag.isEmpty, !modal else { return }
         guard ![todayPanel, tomorrowPanel, todayTabPanel, tomorrowTabPanel].contains(where: {
             $0.isVisible && $0.frame.contains(point)
         }) else { return }
@@ -242,26 +280,68 @@ final class PaperApp: NSObject, NSApplicationDelegate {
         setDrawer(false)
     }
 
-    private func layoutWindows(animated: Bool) {
-        guard let frame = screen?.visibleFrame else { return }
+    private var dockFrame: NSRect? {
+        guard let frame = screen?.visibleFrame else { return nil }
         let width = min(322, (frame.width - 104) / 2)
         let height = min(716, frame.height - 28)
         let margin: CGFloat = 13
-        let tabWidth: CGFloat = 36
         let y = (frame.midY - height / 2).rounded()
         let x = side == .left ? frame.minX + margin : frame.maxX - width - margin
-        let next = side == .left ? x + width + 8 : x - width - 8
-        let closed = side == .left ? frame.minX - width - 10 : frame.maxX + 10
-        let tabX = expanded
-            ? (expandedTomorrow ? next : x) + (side == .left ? width - 2 : -tabWidth + 2)
-            : (side == .left ? frame.minX : frame.maxX - tabWidth)
-        let tabHeight = min(137, height * 0.28)
-        let top = y + height - min(100, height * 0.15)
-        setFrame(todayTabPanel, to: NSRect(x: tabX, y: top - tabHeight, width: tabWidth, height: tabHeight), visible: true, animated: animated)
-        setFrame(tomorrowTabPanel, to: NSRect(x: tabX, y: top - 2 * tabHeight - 9, width: tabWidth, height: tabHeight), visible: true, animated: animated)
-        setFrame(todayPanel, to: NSRect(x: expanded ? x : closed, y: y, width: width, height: height), visible: expanded, animated: animated)
-        let closedTomorrow = expanded ? x : closed
-        setFrame(tomorrowPanel, to: NSRect(x: expandedTomorrow ? next : closedTomorrow, y: y, width: width, height: height), visible: expandedTomorrow, animated: animated)
+        return NSRect(x: x, y: y, width: width, height: height)
+    }
+
+    private func tomorrowFrame(beside frame: NSRect) -> NSRect {
+        frame.offsetBy(dx: (side == .left ? 1 : -1) * (frame.width + 8), dy: 0)
+    }
+
+    private func layoutTabs(animated: Bool) {
+        guard pageDrag.isEmpty, let dock = dockFrame, let screenFrame = screen?.visibleFrame else { return }
+        let outerPage = expandedTomorrow ? tomorrowFrame(beside: dock) : dock
+        let edge: CGFloat
+        if expanded {
+            edge = side == .left ? outerPage.maxX - 2 : outerPage.minX + 2
+        } else {
+            edge = side == .left ? screenFrame.minX : screenFrame.maxX
+        }
+        let top = dock.maxY - min(100, dock.height * 0.15)
+        let todayHeight = min(137, dock.height * 0.28)
+        let tomorrowHeight = min(119, dock.height * 0.25)
+        let tomorrowTop = top - todayHeight - 22
+        for (tab, panel, top, height) in [(todayTab, todayTabPanel, top, todayHeight),
+                                         (tomorrowTab, tomorrowTabPanel, tomorrowTop, tomorrowHeight)] {
+            let width: CGFloat = (tab.compact ? 31 : 36) + (tab.hovered ? 5 : 0)
+            let x = side == .left ? edge : edge - width
+            let frame = NSRect(x: x, y: top - height, width: width, height: height)
+            if panel.frame != frame || !panel.isVisible {
+                setFrame(panel, to: frame, visible: true, animated: animated)
+            }
+        }
+    }
+
+    private func layoutWindows(animated: Bool) {
+        guard let dock = dockFrame, let screenFrame = screen?.visibleFrame else { return }
+        layoutTabs(animated: animated)
+        var closed = dock
+        closed.origin.x = side == .left ? screenFrame.minX - dock.width - 10 : screenFrame.maxX + 10
+        setFrame(todayPanel, to: expanded ? dock : closed, visible: expanded, animated: animated)
+        let target = expandedTomorrow ? tomorrowFrame(beside: dock) : expanded ? dock : closed
+        setFrame(tomorrowPanel, to: target, visible: expandedTomorrow, animated: animated)
+    }
+
+    private func dragPages(from start: NSPoint, to position: NSPoint, finished: Bool) {
+        if pageDrag.isEmpty {
+            let panels = expandedTomorrow ? [todayPanel, tomorrowPanel] : [todayPanel]
+            pageDrag = (panels + [todayTabPanel, tomorrowTabPanel]).map { ($0, $0.frame.origin) }
+        }
+        for (panel, origin) in pageDrag {
+            panel.setFrameOrigin(NSPoint(x: origin.x + position.x - start.x, y: origin.y))
+        }
+        if finished {
+            pageDrag.removeAll()
+            if let destination = NSScreen.screens.first(where: { $0.frame.contains(position) }) { screen = destination }
+            if let midpoint = screen?.visibleFrame.midX { side = position.x < midpoint ? .left : .right }
+            setDrawer(true, tomorrow: expandedTomorrow)
+        }
     }
 
     private func setFrame(_ panel: PaperPanel, to frame: NSRect, visible: Bool, animated: Bool) {
