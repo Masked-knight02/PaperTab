@@ -112,6 +112,31 @@ summary {
   box-shadow: 0 12px 28px #57442b26;
 }
 
+.film {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.film h2 {
+  margin: 0 0 1.25rem;
+  font-size: clamp(1.25rem, 3vw, 1.75rem);
+  font-weight: 600;
+}
+
+.film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 7px;
+  background: #f6f2e8;
+}
+
+.film video:focus-visible {
+  outline: 2px solid #b93926;
+  outline-offset: 4px;
+}
+
 @media (max-width: 800px) {
   main {
     grid-template-columns: minmax(0, 1fr);
