@@ -112,7 +112,7 @@ final class PaperPage: NSView, NSTextFieldDelegate {
             contents.addSubview(bar)
             for (index, item) in done.enumerated() { addRow(for: item, number: active.count + index + 1) }
         }
-        contents.addSubview(clearButton)
+        contents.addSubview(clearButton, positioned: .above, relativeTo: input)
         needsLayout = true
         layoutSubtreeIfNeeded()
         needsDisplay = true
@@ -164,6 +164,9 @@ final class PaperPage: NSView, NSTextFieldDelegate {
                 child.frame = NSRect(x: 0, y: y, width: listWidth, height: 47)
                 y += 47
             }
+        }
+        if clearButton.frame.isEmpty {
+            clearButton.frame = NSRect(x: listWidth - 50, y: y + 5, width: 50, height: 30)
         }
         contents.frame.size = NSSize(width: listWidth, height: max(y, scroll.contentSize.height))
         contents.addLine = input.frame.minY + 35
@@ -342,8 +345,11 @@ private final class ClearButton: NSButton {
     init(help: String) {
         super.init(frame: .zero)
         isBordered = false
+        wantsLayer = true
+        layer?.backgroundColor = redInk.withAlphaComponent(0.09).cgColor
+        layer?.cornerRadius = 5
         attributedTitle = NSAttributedString(string: "CLEAR", attributes: [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: muted, .kern: 1.4,
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: redInk, .kern: 0.8,
         ])
         toolTip = help
         setAccessibilityLabel(help)
