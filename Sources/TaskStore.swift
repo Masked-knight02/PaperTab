@@ -205,9 +205,18 @@ final class TaskStore {
         persist()
     }
 
-    func clearCompleted(on page: Page) {
-        notebook.items.removeAll { ($0.plan == nil) == (page == .today) && $0.done }
-        persist()
+    func clearTasks(on page: Page, completed: Bool) -> Bool {
+        let previous = notebook.items
+        notebook.items.removeAll { ($0.plan == nil) == (page == .today) && $0.done == completed }
+        guard notebook.items.count != previous.count else { return true }
+        do {
+            try save()
+            return true
+        } catch {
+            notebook.items = previous
+            reportError(error)
+            return false
+        }
     }
 
     func move(_ id: String, to page: Page, before target: String?) {

@@ -15,6 +15,7 @@ final class PaperPage: NSView, NSTextFieldDelegate {
     private let scroll = NSScrollView()
     private let contents = FlippedView()
     private let input = NSTextField()
+    private let clearButton = ClearButton(help: "Clear unfinished tasks and the draft on this page")
     private let avatar = AvatarView()
     private var pendingScroll: NSPoint?
     private var taskRows: [TaskRow] = []
@@ -56,6 +57,8 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         input.target = self
         input.action = #selector(addTask)
         (input.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
+        clearButton.target = self
+        clearButton.action = #selector(clearPending)
         if page == .today, let url = Bundle.main.url(forResource: "avatar", withExtension: "jpg") {
             avatar.image = NSImage(contentsOf: url)
             avatar.imageScaling = .scaleAxesIndependently
@@ -103,13 +106,13 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         if !done.isEmpty {
             let bar = DoneBar()
             bar.clear = { [weak self] in
-                guard let self else { return }
-                self.store.clearCompleted(on: self.page)
+                guard let self, self.store.clearTasks(on: self.page, completed: true) else { return }
                 self.update()
             }
             contents.addSubview(bar)
             for (index, item) in done.enumerated() { addRow(for: item, number: active.count + index + 1) }
         }
+        contents.addSubview(clearButton)
         needsLayout = true
         layoutSubtreeIfNeeded()
         needsDisplay = true
@@ -148,9 +151,10 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         scroll.frame = NSRect(x: 19, y: listTop, width: width - 38, height: max(1, bounds.height - listTop - 66))
         let listWidth = scroll.contentSize.width
         var y: CGFloat = 0
-        for child in contents.subviews {
+        for child in contents.subviews where child !== clearButton {
             if child === input {
-                input.frame = NSRect(x: 55, y: y + 5, width: max(1, listWidth - 58), height: 30)
+                clearButton.frame = NSRect(x: listWidth - 50, y: y + 5, width: 50, height: 30)
+                input.frame = NSRect(x: 55, y: y + 5, width: max(1, clearButton.frame.minX - 59), height: 30)
                 y += 41
             } else if let row = child as? TaskRow {
                 let height = row.height(for: listWidth)
@@ -227,6 +231,13 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         input.stringValue = ""
         update()
         _ = focusInput()
+    }
+
+    @objc private func clearPending() {
+        guard store.clearTasks(on: page, completed: false) else { return }
+        if input.currentEditor() != nil { window?.makeFirstResponder(nil) }
+        input.stringValue = ""
+        update()
     }
 
     private func bounceAvatar() {
@@ -327,20 +338,32 @@ final class FlippedView: NSView {
     }
 }
 
-final class DoneBar: NSView {
+private final class ClearButton: NSButton {
+    init(help: String) {
+        super.init(frame: .zero)
+        isBordered = false
+        attributedTitle = NSAttributedString(string: "CLEAR", attributes: [
+            .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: muted, .kern: 1.4,
+        ])
+        toolTip = help
+        setAccessibilityLabel(help)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class DoneBar: NSView {
     override var isFlipped: Bool { true }
     var clear: () -> Void = {}
     override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
     override func mouseDragged(with event: NSEvent) { superview?.mouseDragged(with: event) }
     override func mouseUp(with event: NSEvent) { superview?.mouseUp(with: event) }
-    private let button = NSButton(title: "CLEAR", target: nil, action: nil)
+    private let button = ClearButton(help: "Clear completed tasks on this page")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: "CLEAR", attributes: [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold), .foregroundColor: muted, .kern: 1.4,
-        ])
         button.target = self
         button.action = #selector(clearPressed)
         addSubview(button)
