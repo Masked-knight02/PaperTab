@@ -189,6 +189,9 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         if isToday {
             text(timeFormatter.string(from: now), at: NSPoint(x: w / 2, y: 10), font: serif(13), align: .center)
         }
+        if isToday, let holiday = HolidayName.forDate(now) {
+            drawHoliday(holiday, width: w)
+        }
         let title = isToday ? "Today" : "Tomorrow"
         let titleFont = serif(isToday ? 67 : 51)
         text(title, at: NSPoint(x: 17, y: 31), font: titleFont, kern: -2.8)
@@ -227,6 +230,18 @@ final class PaperPage: NSView, NSTextFieldDelegate {
             NSBezierPath(ovalIn: NSRect(x: x, y: 153, width: 9, height: 9)).fill()
         }
         text("\(counts.done) of \(total) done today", at: NSPoint(x: 19, y: 169), font: serif(13, italic: true), color: muted)
+    }
+
+    private func drawHoliday(_ holiday: String, width: CGFloat) {
+        let label = NSAttributedString(string: holiday, attributes: [
+            .font: serif(14, italic: true),
+            .foregroundColor: redInk,
+        ])
+        let size = label.size()
+        let origin = NSPoint(x: width - 20 - size.width, y: 75)
+        label.draw(at: origin)
+        rule(from: NSPoint(x: origin.x, y: 94), to: NSPoint(x: width - 20, y: 94),
+             color: redInk.withAlphaComponent(0.35))
     }
 
     @objc private func addTask() {
@@ -301,6 +316,64 @@ final class PaperPage: NSView, NSTextFieldDelegate {
         } else {
             dismiss()
         }
+    }
+}
+
+private enum HolidayName {
+    private static let solar: [String: String] = [
+        "01-01": "元旦",
+        "02-14": "情人节",
+        "03-08": "妇女节",
+        "04-01": "愚人节",
+        "05-01": "劳动节",
+        "06-01": "儿童节",
+        "10-01": "国庆节",
+        "12-24": "平安夜",
+        "12-25": "圣诞节",
+        "12-31": "跨年夜",
+    ]
+
+    private static let lunarNames: [String: String] = [
+        "1-1": "春节",
+        "1-2": "大年初二",
+        "1-15": "元宵节",
+        "5-5": "端午节",
+        "7-7": "七夕",
+        "8-15": "中秋节",
+        "9-9": "重阳节",
+        "12-8": "腊八节",
+        "12-23": "小年",
+        "12-24": "小年",
+        "12-30": "除夕",
+    ]
+
+    static func forDate(_ date: Date) -> String? {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .current
+        let parts = gregorian.dateComponents([.month, .day], from: date)
+        if let month = parts.month, let day = parts.day,
+           let name = solar[String(format: "%02d-%02d", month, day)] {
+            return name
+        }
+
+        var lunar = Calendar(identifier: .chinese)
+        lunar.locale = Locale(identifier: "zh_CN")
+        lunar.timeZone = .current
+        let lunarParts = lunar.dateComponents([.month, .day], from: date)
+        guard let month = lunarParts.month, let day = lunarParts.day else { return nil }
+        if #available(macOS 14, *), lunar.dateComponents([.isLeapMonth], from: date).isLeapMonth == true {
+            return nil
+        }
+
+        let key = "\(month)-\(day)"
+        if let name = lunarNames[key] { return name }
+
+        if month == 12, day == 29 {
+            let tomorrow = gregorian.date(byAdding: .day, value: 1, to: date) ?? date
+            let nextLunarMonth = lunar.component(.month, from: tomorrow)
+            if nextLunarMonth == 1 { return "除夕" }
+        }
+        return nil
     }
 }
 
